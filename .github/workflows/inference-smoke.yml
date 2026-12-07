@@ -1,0 +1,32 @@
+name: Qwen real inference smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/src/main/cpp/**'
+      - 'tests/native/**'
+      - '.github/workflows/inference-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  real-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile production JNI bridge on Linux
+        run: |
+          cmake -S app/src/main/cpp -B /tmp/nexra-host -DCMAKE_BUILD_TYPE=Release -DGGML_BUILD_TESTS=OFF -DGGML_BUILD_EXAMPLES=OFF
+          cmake --build /tmp/nexra-host --target nexra -j 3
+          javac -d /tmp/nexra-classes tests/native/ai/nexra/infinity/NativeEngine.java
+      - name: Download Qwen3.5 4B and verify its checksum
+        run: |
+          curl --fail --location --retry 3 --connect-timeout 30 -o /tmp/qwen.gguf 'https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf'
+          echo '217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14  /tmp/qwen.gguf' | sha256sum -c -
+      - name: Execute JNI inference with real model
+        run: timeout 900 java -cp /tmp/nexra-classes ai.nexra.infinity.NativeEngine /tmp/nexra-host/libnexra.so /tmp/qwen.gguf
