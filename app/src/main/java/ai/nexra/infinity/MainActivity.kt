@@ -97,8 +97,9 @@ class MainActivity:ComponentActivity(){
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                     DropdownMenuItem(text={Text("Modelos locais")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;showModels=true})
                     DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
-                    DropdownMenuItem(text={Text("Baixar Qwen 4B")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=false;confirmDownload=true})
-                    DropdownMenuItem(text={Text("Baixar Qwen 2B · recuperação")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=true;confirmDownload=true})
+                    if(!vm.hasBundledModel)DropdownMenuItem(text={Text("Baixar Qwen 4B (opcional)")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=false;confirmDownload=true})
+                    if(vm.hasBundledModel)DropdownMenuItem(text={Text("Preparar IA incluída")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;vm.prepareBundled()})
+                    if(!vm.hasBundledModel)DropdownMenuItem(text={Text("Baixar Qwen 2B · recuperação")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=true;confirmDownload=true})
                     DropdownMenuItem(text={Text("Apagar memória de documentos")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmMemory=true})
                     DropdownMenuItem(text={Text("Compilações no GitHub")},onClick={menu=false;runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/ldemelo2004-design/nexra/actions/workflows/factory.yml")))}})
                     DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
@@ -114,7 +115,10 @@ class MainActivity:ComponentActivity(){
                     Spacer(Modifier.height(8.dp))
                     Text("Inteligência além da conversa.",color=Muted)
                     Spacer(Modifier.height(20.dp))
-                    if(vm.model.isBlank())Button(onClick={compactDownload=false;confirmDownload=true},enabled=!vm.installing){Text("Instalar Qwen 4B")}
+                    if(vm.model.isBlank()&&vm.hasBundledModel){
+                        if(vm.installing)Text("Preparando os pesos incluídos no APK, sem internet.",color=Muted,fontSize=13.sp)
+                        else Button(onClick=vm::prepareBundled){Text("Preparar IA incluída")}
+                    }else if(vm.model.isBlank())Button(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!vm.installing){Text("Importar modelo offline")}
                     else Text("Seu modelo está pronto para ser testado.",color=Muted,fontSize=13.sp)
                 }
             }else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){

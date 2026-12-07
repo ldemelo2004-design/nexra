@@ -5,3 +5,7 @@ local.properties
 *.iml
 *.gguf
 *.jks
+
+offline-output/
+full-quality/
+app/src/main/assets/offline/

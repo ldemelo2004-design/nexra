@@ -43,6 +43,23 @@ class ChatState(app:Application):AndroidViewModel(app) {
     fun selectModel(item:LocalModel){if(!busy&&!installing&&installed.contains(item)){model=item.path;modelLabel=item.label;prefs.edit().putString("model",model).putString("label",modelLabel).apply()}}
     private val knowledge=LocalKnowledge(app)
     private var localJob:Job?=null
+    private val embedded=runCatching{BundledModel.manifest(app)}.getOrNull()
+    val hasBundledModel=embedded!=null
+    fun prepareBundled(){
+        val spec=embedded?:return
+        if(busy||installing)return
+        installing=true;status="Preparando IA já incluída no APK… Nenhum download."
+        localJob=viewModelScope.launch{
+            try{
+                val dest=withContext(Dispatchers.IO){BundledModel.extract(getApplication<Application>(),models,spec){n->viewModelScope.launch{status="Preparação local: "+(n*100/spec.bytes)+"%"}}}
+                if(!File(model).isFile){model=dest.path;modelLabel=spec.name}
+                prefs.edit().putString("model",model).putString("label",modelLabel).putString("label:"+dest.name,spec.name).apply()
+                installed=scanModels();status="IA incluída pronta. Nenhum download necessário."
+            }catch(e:CancellationException){status="Preparação cancelada. Toque para tentar novamente.";throw e}
+            catch(e:Exception){status=e.message?:"Falha ao preparar IA incluída."}
+            finally{installing=false}
+        }
+    }
     fun downloadModel(compact:Boolean=false){
         if(busy||installing)return
         installing=true;status="Baixando Qwen 4B…"
@@ -96,7 +113,7 @@ class ChatState(app:Application):AndroidViewModel(app) {
         override fun onNullBinding(name:ComponentName?) { interrupted() }
     }
     private var bound=false
-    init { rebind() }
+    init { rebind(); if(hasBundledModel && !File(model).isFile)prepareBundled() }
     private fun interrupted() {
         remote=null; connected=false; timeout?.cancel()
         if(busy) status="Motor interrompido. A conversa foi preservada."
