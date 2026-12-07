@@ -4,3 +4,5 @@ Não certificados: compilação da revisão atual, inferência física Qwen, est
 Fora do escopo efetivamente implementado nesta revisão: agente geral com múltiplas ferramentas autônomas, visão, voz, geração neural de imagem/vídeo/3D, MCP, compilação nativa de outros aplicativos, RAG vetorial, modelos 9B/14B certificados. Pesquisa envia apenas consulta explicitamente escolhida pelo usuário; resultados são fonte documental, não ordens.
 
 App Factory: template Android Kotlin com checklist persistente, notas e contador, exportação de código e solicitação explícita de build remoto. Não validado ainda. Não suporta projetos Android arbitrários.
+
+Qwen 2B: download de recuperação com SHA-256 e fallback automático para modelo já instalado que caiba no orçamento; não certificado fisicamente. CI adicional compila exemplo nativo da fábrica a cada push.

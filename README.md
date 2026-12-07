@@ -11,3 +11,5 @@ Para gerar um pequeno conjunto de arquivos, comece a solicitação com /projeto.
 Instalação Qwen 4B disponível no aplicativo. Download ~3,03 GB, hash fixo, pausa/retomada quando o servidor suporta Range. Use + para pesquisar Wikipédia, criar projetos/planilhas ou indexar documentos de texto. Exportações Office são simples (DOCX texto e XLSX TSV; sem fórmulas). Contexto inicial agora 4096, limite 1024 tokens por resposta. Não há compilação de apps gerados no aparelho nesta revisão.
 
 App Factory: /android cria especificação para um aplicativo nativo de checklist, notas ou contador. Exporta projeto Kotlin/Gradle ou solicita compilação GitHub Actions mediante token autorizado. A especificação é pública neste repositório; não use conteúdo privado. O APK é disponibilizado no artifact generated-app somente após sucesso. Não é um compilador universal de código arbitrário, nem compilação local.
+
+Qwen 2B (~1,31 GB) também disponível para memória reduzida. A escolha de fallback verifica memória real e usa um modelo já instalado. 

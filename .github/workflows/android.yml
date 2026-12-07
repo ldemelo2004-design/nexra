@@ -34,3 +34,22 @@ jobs:
           name: nexra-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  factory-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: gradle --no-daemon -p app/src/main/assets/factory :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factory-smoke-apk
+          path: app/src/main/assets/factory/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

@@ -38,7 +38,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ai_nexra_infinity_NativeEngine_gene
         if(!tmpl) throw std::runtime_error("GGUF sem template de conversa.");
         int n=llama_chat_apply_template(tmpl,msgs.data(),msgs.size(),true,nullptr,0);
         if(n<=0 && std::string(tmpl).find("<|im_start|>")!=std::string::npos) {
-            user="<|im_start|>user\\n"+user+"<|im_end|>\\n<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n";
+            user="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
             n=static_cast<int>(user.size());
             tmpl=nullptr;
         }

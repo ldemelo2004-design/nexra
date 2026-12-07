@@ -1,6 +1,8 @@
+import java.security.MessageDigest
+import groovy.json.JsonSlurper
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
-val factorySpec = groovy.json.JsonSlurper().parse(file("src/main/assets/spec.json")) as Map<*, *>
-val suffix = java.security.MessageDigest.getInstance("SHA-256").digest(file("src/main/assets/spec.json").readBytes()).take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
+val factorySpec = JsonSlurper().parse(file("src/main/assets/spec.json")) as Map<*, *>
+val suffix = MessageDigest.getInstance("SHA-256").digest(file("src/main/assets/spec.json").readBytes()).take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
 android {
     namespace = "ai.nexra.generated"
     compileSdk = 35

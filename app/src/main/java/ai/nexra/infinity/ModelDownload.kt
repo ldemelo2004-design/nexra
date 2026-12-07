@@ -13,13 +13,17 @@ object ModelDownload {
     const val SHA = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
     private const val URL_STRING = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf"
     private const val MAX = 3400000000L
-    suspend fun install(dir:File, progress:(Long)->Unit):File {
-        val dest=File(dir,"qwen35-4b-q4km.gguf")
-        val partial=File(dir,"qwen35-4b-q4km.part")
-        if(dest.isFile && hash(dest)==SHA)return dest
-        require(dir.usableSpace>MAX-partial.length()+2L*1024*1024*1024){"Espaço insuficiente para o modelo e reserva."}
-        if(partial.length()>MAX)partial.delete()
-        var url=URL(URL_STRING)
+    suspend fun install(dir:File, compact:Boolean=false, progress:(Long)->Unit):File {
+        val expected=if(compact)"9a3d0aa6c920f096441139b6a254542da855223fdad06855ea00c6c087fd713d" else SHA
+        val address=if(compact)"https://huggingface.co/gguf/Qwen3.5-2B-GGUF/resolve/main/qwen3.5-2b-Q4_K_M.gguf" else URL_STRING
+        val max=if(compact)1500000000L else MAX
+        val stem=if(compact)"qwen35-2b-q4km" else "qwen35-4b-q4km"
+        val dest=File(dir,stem+".gguf")
+        val partial=File(dir,stem+".part")
+        if(dest.isFile && hash(dest)==expected)return dest
+        require(dir.usableSpace>max-partial.length()+2L*1024*1024*1024){"Espaço insuficiente para o modelo e reserva."}
+        if(partial.length()>max)partial.delete()
+        var url=URL(address)
         var connection:HttpsURLConnection?=null
         try {
             for(i in 0..7){
@@ -48,7 +52,7 @@ object ModelDownload {
                             currentCoroutineContext().ensureActive()
                             val n=input.read(buffer);if(n<0)break
                             total+=n
-                            require(total<=MAX && dir.usableSpace>2L*1024*1024*1024){"Limite de espaço atingido."}
+                            require(total<=max && dir.usableSpace>2L*1024*1024*1024){"Limite de espaço atingido."}
                             out.write(buffer,0,n)
                             if(total-last>=8L*1024*1024){progress(total);last=total}
                         }
@@ -59,7 +63,7 @@ object ModelDownload {
             }
         }finally{connection?.disconnect()}
         require(partial.isFile){"Download não concluído."}
-        if(hash(partial)!=SHA){partial.delete();error("SHA-256 não corresponde. Baixe novamente.")}
+        if(hash(partial)!=expected){partial.delete();error("SHA-256 não corresponde. Baixe novamente.")}
         RandomAccessFile(partial,"r").use { val b=ByteArray(4);it.readFully(b);require(b.contentEquals("GGUF".toByteArray())) }
         if(dest.exists())check(dest.delete())
         check(partial.renameTo(dest)){"Não foi possível finalizar instalação."}

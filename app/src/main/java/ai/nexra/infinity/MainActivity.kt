@@ -46,6 +46,7 @@ class MainActivity:ComponentActivity(){
     var exportText by remember{mutableStateOf("")}
     var showTools by remember{mutableStateOf(false)}
     var confirmDownload by remember{mutableStateOf(false)}
+    var compactDownload by remember{mutableStateOf(false)}
     var confirmMemory by remember{mutableStateOf(false)}
     var factorySpec by remember{mutableStateOf("")}
     var githubToken by remember{mutableStateOf("")}
@@ -63,7 +64,7 @@ class MainActivity:ComponentActivity(){
         OutlinedTextField(githubToken,{githubToken=it},label={Text("Token GitHub")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
     }},confirmButton={TextButton(enabled=githubToken.length>=20,onClick={val t=githubToken;githubToken="";showFactory=false;vm.compileFactory(factorySpec,t)}){Text("Autorizar envio")}},dismissButton={TextButton(onClick={githubToken="";showFactory=false}){Text("Cancelar")}})
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::attachText)}
-    if(confirmDownload)AlertDialog(onDismissRequest={confirmDownload=false},title={Text("Instalar Qwen 4B")},text={Text("Download de aproximadamente 3,03 GB do Hugging Face, verificado por SHA-256. Recomendamos Wi-Fi.")},confirmButton={TextButton(onClick={confirmDownload=false;vm.downloadModel()}){Text("Baixar")}},dismissButton={TextButton(onClick={confirmDownload=false}){Text("Cancelar")}})
+    if(confirmDownload)AlertDialog(onDismissRequest={confirmDownload=false},title={Text(if(compactDownload)"Instalar Qwen 2B" else "Instalar Qwen 4B")},text={Text("Download de aproximadamente "+(if(compactDownload)"1,31 GB" else "3,03 GB")+" do Hugging Face, verificado por SHA-256. Recomendamos Wi-Fi.")},confirmButton={TextButton(onClick={confirmDownload=false;vm.downloadModel(compactDownload)}){Text("Baixar")}},dismissButton={TextButton(onClick={confirmDownload=false}){Text("Cancelar")}})
     if(confirmMemory)AlertDialog(onDismissRequest={confirmMemory=false},title={Text("Apagar documentos indexados?")},confirmButton={TextButton(onClick={confirmMemory=false;vm.clearKnowledge()}){Text("Apagar")}},dismissButton={TextButton(onClick={confirmMemory=false}){Text("Cancelar")}})
     if(showTools)AlertDialog(onDismissRequest={showTools=false},title={Text("Ferramentas")},text={Column{
         TextButton(onClick={showTools=false;draft="/pesquisar "}){Text("Pesquisa Wikipédia · envia consulta")}
@@ -88,7 +89,8 @@ class MainActivity:ComponentActivity(){
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                     DropdownMenuItem(text={Text("Modelos locais")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;showModels=true})
                     DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
-                    DropdownMenuItem(text={Text("Baixar Qwen 4B")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmDownload=true})
+                    DropdownMenuItem(text={Text("Baixar Qwen 4B")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=false;confirmDownload=true})
+                    DropdownMenuItem(text={Text("Baixar Qwen 2B · recuperação")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;compactDownload=true;confirmDownload=true})
                     DropdownMenuItem(text={Text("Apagar memória de documentos")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmMemory=true})
                     DropdownMenuItem(text={Text("Compilações no GitHub")},onClick={menu=false;runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/ldemelo2004-design/nexra/actions/workflows/factory.yml")))}})
                     DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
@@ -104,7 +106,7 @@ class MainActivity:ComponentActivity(){
                     Spacer(Modifier.height(8.dp))
                     Text("Inteligência além da conversa.",color=Muted)
                     Spacer(Modifier.height(20.dp))
-                    if(vm.model.isBlank())Button(onClick={confirmDownload=true},enabled=!vm.installing){Text("Instalar Qwen 4B")}
+                    if(vm.model.isBlank())Button(onClick={compactDownload=false;confirmDownload=true},enabled=!vm.installing){Text("Instalar Qwen 4B")}
                     else Text("Seu modelo está pronto para ser testado.",color=Muted,fontSize=13.sp)
                 }
             }else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
