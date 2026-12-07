@@ -44,11 +44,25 @@ class MainActivity:ComponentActivity(){
     var clearDialog by remember{mutableStateOf(false)}
     var showModels by remember{mutableStateOf(false)}
     var exportText by remember{mutableStateOf("")}
+    var showTools by remember{mutableStateOf(false)}
+    var confirmDownload by remember{mutableStateOf(false)}
+    var confirmMemory by remember{mutableStateOf(false)}
     val ctx=LocalContext.current
     val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::importModel)}
     val txtPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){it?.let{uri->vm.export(uri,exportText,false)}}
     val pdfPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){it?.let{uri->vm.export(uri,exportText,true)}}
     val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){it?.let{uri->vm.export(uri,exportText,false,true)}}
+    val docxPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){it?.let{u->vm.export(u,exportText,false,office="docx")}}
+    val xlsxPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")){it?.let{u->vm.export(u,exportText,false,office="xlsx")}}
+    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::attachText)}
+    if(confirmDownload)AlertDialog(onDismissRequest={confirmDownload=false},title={Text("Instalar Qwen 4B")},text={Text("Download de aproximadamente 3,03 GB do Hugging Face, verificado por SHA-256. Recomendamos Wi-Fi.")},confirmButton={TextButton(onClick={confirmDownload=false;vm.downloadModel()}){Text("Baixar")}},dismissButton={TextButton(onClick={confirmDownload=false}){Text("Cancelar")}})
+    if(confirmMemory)AlertDialog(onDismissRequest={confirmMemory=false},title={Text("Apagar documentos indexados?")},confirmButton={TextButton(onClick={confirmMemory=false;vm.clearKnowledge()}){Text("Apagar")}},dismissButton={TextButton(onClick={confirmMemory=false}){Text("Cancelar")}})
+    if(showTools)AlertDialog(onDismissRequest={showTools=false},title={Text("Ferramentas")},text={Column{
+        TextButton(onClick={showTools=false;draft="/pesquisar "}){Text("Pesquisa Wikipédia · envia consulta")}
+        TextButton(onClick={showTools=false;draft="/projeto "}){Text("Criar projeto de código")}
+        TextButton(onClick={showTools=false;draft="/planilha "}){Text("Criar planilha")}
+        TextButton(onClick={showTools=false;filePicker.launch(arrayOf("text/*","application/json"))}){Text("Indexar documento de texto")}
+    }},confirmButton={TextButton(onClick={showTools=false}){Text("Fechar")}})
     val list=rememberLazyListState()
     LaunchedEffect(vm.turns.size,vm.streaming){if(vm.turns.isNotEmpty())list.scrollToItem(vm.turns.size-1+(if(vm.streaming.isNotEmpty())1 else 0))}
     if(showModels)AlertDialog(onDismissRequest={showModels=false},title={Text("Modelos locais")},text={Column{vm.installed.forEach { item -> TextButton(onClick={vm.selectModel(item);showModels=false}){Text(item.label+" · "+String.format("%.2f",item.bytes/1073741824.0)+" GiB")} };if(vm.installed.isEmpty())Text("Nenhum modelo importado.")}},confirmButton={TextButton(onClick={showModels=false;modelPicker.launch(arrayOf("*/*"))}){Text("Importar")}},dismissButton={TextButton(onClick={showModels=false}){Text("Fechar")}})
@@ -65,6 +79,8 @@ class MainActivity:ComponentActivity(){
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                     DropdownMenuItem(text={Text("Modelos locais")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;showModels=true})
                     DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
+                    DropdownMenuItem(text={Text("Baixar Qwen 4B")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmDownload=true})
+                    DropdownMenuItem(text={Text("Apagar memória de documentos")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmMemory=true})
                     DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
                 }
             }
@@ -78,7 +94,7 @@ class MainActivity:ComponentActivity(){
                     Spacer(Modifier.height(8.dp))
                     Text("Inteligência além da conversa.",color=Muted)
                     Spacer(Modifier.height(20.dp))
-                    if(vm.model.isBlank())Button(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!vm.installing){Text("Instalar modelo GGUF")}
+                    if(vm.model.isBlank())Button(onClick={confirmDownload=true},enabled=!vm.installing){Text("Instalar Qwen 4B")}
                     else Text("Seu modelo está pronto para ser testado.",color=Muted,fontSize=13.sp)
                 }
             }else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -94,6 +110,10 @@ class MainActivity:ComponentActivity(){
                             TextButton(onClick={exportText=turn.text;pdfPicker.launch("nexra-resposta.pdf")}){Text("PDF")}
                             if(turn.text.contains("\"files\""))TextButton(onClick={runCatching{Artifacts.projectFiles(turn.text)}.onSuccess{exportText=turn.text;zipPicker.launch("nexra-projeto.zip")}.onFailure{vm.report("JSON de projeto incompleto ou inválido.")}}){Text("ZIP")}
                         }
+                        Row{
+                            TextButton(onClick={exportText=turn.text;docxPicker.launch("nexra-resposta.docx")}){Text("DOCX")}
+                            TextButton(onClick={exportText=turn.text;xlsxPicker.launch("nexra-dados.xlsx")}){Text("XLSX")}
+                        }
                     }
                 }
                 if(vm.streaming.isNotEmpty())item{Column{Text("NEXRA · gerando",color=Iris,fontSize=12.sp);SelectionContainer{Text(vm.streaming,Modifier.padding(vertical=8.dp),lineHeight=23.sp)}}}
@@ -105,9 +125,10 @@ class MainActivity:ComponentActivity(){
             Column(Modifier.padding(8.dp)){
                 OutlinedTextField(value=draft,onValueChange={draft=it},placeholder={Text("Pergunte ou crie…",color=Muted)},modifier=Modifier.fillMaxWidth(),maxLines=5,enabled=!vm.installing,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Color.Transparent,unfocusedBorderColor=Color.Transparent,disabledBorderColor=Color.Transparent))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick={showTools=true},enabled=!vm.busy&&!vm.installing){Text("+")}
                     TextButton(onClick={showModels=true},enabled=!vm.busy&&!vm.installing){Text("Modelo")}
                     Spacer(Modifier.weight(1f))
-                    if(vm.busy)Button(onClick=vm::cancel){Text("Parar")}
+                    if(vm.busy||vm.installing)Button(onClick=vm::cancel){Text("Parar")}
                     else Button(enabled=draft.isNotBlank()&&!vm.installing,onClick={if(vm.model.isBlank()||!vm.connected)vm.send(draft)else{val previous=vm.turns.size;vm.send(draft);if(vm.turns.size>previous)draft=""}}){Text("Enviar")}
                 }
             }

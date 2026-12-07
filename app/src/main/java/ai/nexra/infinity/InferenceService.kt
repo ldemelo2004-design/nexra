@@ -29,7 +29,7 @@ class InferenceService : Service() {
                     executor.execute {
                         try {
                             NativeEngine.progress = { bytes -> reply(client,5,bytes.toString(Charsets.UTF_8)) }
-                            val response = NativeEngine.generate(f.path.toByteArray(),prompt.toByteArray(),Runtime.getRuntime().availableProcessors().coerceIn(1,4),2048,512).toString(Charsets.UTF_8)
+                            val response = NativeEngine.generate(f.path.toByteArray(),prompt.toByteArray(),Runtime.getRuntime().availableProcessors().coerceIn(1,4),4096,1024).toString(Charsets.UTF_8)
                             reply(client,2,response.ifBlank { "O modelo não produziu texto." })
                         } catch(e: Throwable) { reply(client,3,e.message ?: "Falha no motor.") }
                         finally { NativeEngine.progress=null; Handler(Looper.getMainLooper()).post { busy=false; active=false } }

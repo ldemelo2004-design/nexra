@@ -37,9 +37,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ai_nexra_infinity_NativeEngine_gene
         const char* tmpl=llama_model_chat_template(m.get(),nullptr);
         if(!tmpl) throw std::runtime_error("GGUF sem template de conversa.");
         int n=llama_chat_apply_template(tmpl,msgs.data(),msgs.size(),true,nullptr,0);
+        if(n<=0 && std::string(tmpl).find("<|im_start|>")!=std::string::npos) {
+            user="<|im_start|>user\\n"+user+"<|im_end|>\\n<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n";
+            n=static_cast<int>(user.size());
+            tmpl=nullptr;
+        }
         if(n<=0 || n>262144) throw std::runtime_error("Template de conversa incompatível.");
         std::vector<char> formatted(n+1);
-        n=llama_chat_apply_template(tmpl,msgs.data(),msgs.size(),true,formatted.data(),formatted.size());
+        if(tmpl) n=llama_chat_apply_template(tmpl,msgs.data(),msgs.size(),true,formatted.data(),formatted.size());
+        else std::copy(user.begin(),user.end(),formatted.begin());
         if(n<=0 || n>=static_cast<int>(formatted.size())) throw std::runtime_error("Falha ao formatar contexto.");
         int count=-llama_tokenize(vocab,formatted.data(),n,nullptr,0,true,true);
         if(count<=0 || count+limit>context) throw std::runtime_error("Contexto excedido; reduza a mensagem.");

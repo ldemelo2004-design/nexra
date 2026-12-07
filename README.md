@@ -7,3 +7,5 @@ Importe um GGUF de instruções (preferencialmente Qwen3.5 4B Q4_K_M) pelo selet
 Consulte docs/STATUS.md. Não há comprovação de funcionamento físico até os testes em aparelho. Não são prometidos 150 motores implementados.
 
 Para gerar um pequeno conjunto de arquivos, comece a solicitação com /projeto. Se o modelo retornar JSON completo no formato files/path/content, use ZIP na resposta. Isso exporta código-fonte, não compila nem executa o código gerado. O modelo pode falhar ou truncar o JSON. Os caminhos do ZIP são validados antes da exportação.
+
+Instalação Qwen 4B disponível no aplicativo. Download ~3,03 GB, hash fixo, pausa/retomada quando o servidor suporta Range. Use + para pesquisar Wikipédia, criar projetos/planilhas ou indexar documentos de texto. Exportações Office são simples (DOCX texto e XLSX TSV; sem fórmulas). Contexto inicial agora 4096, limite 1024 tokens por resposta. Não há compilação de apps gerados no aparelho nesta revisão.
