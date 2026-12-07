@@ -28,10 +28,11 @@ class InferenceService : Service() {
                     active = true
                     executor.execute {
                         try {
+                            NativeEngine.progress = { bytes -> reply(client,5,bytes.toString(Charsets.UTF_8)) }
                             val response = NativeEngine.generate(f.path.toByteArray(),prompt.toByteArray(),Runtime.getRuntime().availableProcessors().coerceIn(1,4),2048,512).toString(Charsets.UTF_8)
                             reply(client,2,response.ifBlank { "O modelo não produziu texto." })
                         } catch(e: Throwable) { reply(client,3,e.message ?: "Falha no motor.") }
-                        finally { Handler(Looper.getMainLooper()).post { busy=false; active=false } }
+                        finally { NativeEngine.progress=null; Handler(Looper.getMainLooper()).post { busy=false; active=false } }
                     }
                 } catch(e: Throwable) { busy=false; active=false; reply(client,3,e.message ?: "Falha ao iniciar motor.") }
             }
@@ -44,5 +45,5 @@ class InferenceService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder = incoming.binder
     override fun onDestroy() { if(active) NativeEngine.cancel(); executor.shutdown(); super.onDestroy() }
-    override fun onTrimMemory(level:Int) { super.onTrimMemory(level); if(level >= TRIM_MEMORY_RUNNING_CRITICAL && active) NativeEngine.cancel() }
+    override fun onTrimMemory(level:Int) { super.onTrimMemory(level); if((level == TRIM_MEMORY_RUNNING_CRITICAL || level == TRIM_MEMORY_COMPLETE) && active) NativeEngine.cancel() }
 }

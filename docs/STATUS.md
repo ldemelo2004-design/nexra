@@ -3,6 +3,7 @@
 |---|---|
 | Identidade, chat Compose, histórico local, importação GGUF | Implementado no código; build e teste físico pendentes |
 | llama.cpp / JNI, worker separado, limite conservador de memória e cancelamento | Implementado no código; build e teste físico pendentes |
+| Streaming de tokens, seleção de modelos já importados e exportação ZIP estruturada | Implementado no código; teste pendente |
 | Exportação de resposta TXT e PDF | Implementado no código; teste pendente |
 | CI Android | Configurado; resultado depende da execução |
 | Modelos 9B/14B | Experimentais, não certificados |

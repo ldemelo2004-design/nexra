@@ -19,7 +19,7 @@ static jbyteArray result(JNIEnv* e,const std::string& s) {
 }
 extern "C" JNIEXPORT void JNICALL Java_ai_nexra_infinity_NativeEngine_cancel(JNIEnv*,jobject) {cancelled.store(true);}
 extern "C" JNIEXPORT void JNICALL Java_ai_nexra_infinity_NativeEngine_reset(JNIEnv*,jobject) {cancelled.store(false);}
-extern "C" JNIEXPORT jbyteArray JNICALL Java_ai_nexra_infinity_NativeEngine_generate(JNIEnv* e,jobject,jbyteArray path,jbyteArray history,jint threads,jint context,jint limit) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_ai_nexra_infinity_NativeEngine_generate(JNIEnv* e,jobject self,jbyteArray path,jbyteArray history,jint threads,jint context,jint limit) {
     try {
         static const bool init=[](){llama_backend_init();return true;}(); (void)init;
         auto mp=llama_model_default_params(); mp.use_mmap=true; mp.n_gpu_layers=0;
@@ -57,12 +57,20 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_ai_nexra_infinity_NativeEngine_gene
         llama_sampler_chain_add(s.get(),llama_sampler_init_temp(0.65f));
         llama_sampler_chain_add(s.get(),llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         std::string out;
+        auto cls=e->GetObjectClass(self);
+        auto progress=e->GetMethodID(cls,"onProgress","([B)V");
+        if(!progress) return nullptr;
         for(int i=0;i<limit&&!cancelled;i++) {
             auto t=llama_sampler_sample(s.get(),c.get(),-1);
             if(llama_vocab_is_eog(vocab,t)) break;
             char piece[512]; int len=llama_token_to_piece(vocab,t,piece,sizeof(piece),0,false);
             if(len>0) out.append(piece,len);
             else if(len<0 && len>-65536){std::vector<char> buf(-len);len=llama_token_to_piece(vocab,t,buf.data(),buf.size(),0,false);if(len>0)out.append(buf.data(),len);}
+            if(i%8==7 && !out.empty()) {
+                auto chunk=result(e,out);
+                if(chunk){e->CallVoidMethod(self,progress,chunk);e->DeleteLocalRef(chunk);}
+                if(e->ExceptionCheck()) return nullptr;
+            }
             if(llama_decode(c.get(),llama_batch_get_one(&t,1))!=0) {if(cancelled)break;throw std::runtime_error("Falha durante geração.");}
         }
         if(cancelled) throw std::runtime_error("Cancelado.");

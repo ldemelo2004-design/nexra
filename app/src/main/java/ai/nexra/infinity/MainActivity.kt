@@ -42,13 +42,16 @@ class MainActivity:ComponentActivity(){
     var draft by remember{mutableStateOf("")}
     var menu by remember{mutableStateOf(false)}
     var clearDialog by remember{mutableStateOf(false)}
+    var showModels by remember{mutableStateOf(false)}
     var exportText by remember{mutableStateOf("")}
     val ctx=LocalContext.current
     val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::importModel)}
     val txtPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){it?.let{uri->vm.export(uri,exportText,false)}}
     val pdfPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){it?.let{uri->vm.export(uri,exportText,true)}}
+    val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){it?.let{uri->vm.export(uri,exportText,false,true)}}
     val list=rememberLazyListState()
-    LaunchedEffect(vm.turns.size){if(vm.turns.isNotEmpty())list.animateScrollToItem(vm.turns.lastIndex)}
+    LaunchedEffect(vm.turns.size,vm.streaming){if(vm.turns.isNotEmpty())list.scrollToItem(vm.turns.size-1+(if(vm.streaming.isNotEmpty())1 else 0))}
+    if(showModels)AlertDialog(onDismissRequest={showModels=false},title={Text("Modelos locais")},text={Column{vm.installed.forEach { item -> TextButton(onClick={vm.selectModel(item);showModels=false}){Text(item.label+" · "+String.format("%.2f",item.bytes/1073741824.0)+" GiB")} };if(vm.installed.isEmpty())Text("Nenhum modelo importado.")}},confirmButton={TextButton(onClick={showModels=false;modelPicker.launch(arrayOf("*/*"))}){Text("Importar")}},dismissButton={TextButton(onClick={showModels=false}){Text("Fechar")}})
     if(clearDialog)AlertDialog(onDismissRequest={clearDialog=false},title={Text("Nova conversa?")},text={Text("O histórico atual será apagado.")},confirmButton={TextButton(onClick={vm.clear();clearDialog=false}){Text("Apagar")}},dismissButton={TextButton(onClick={clearDialog=false}){Text("Cancelar")}})
     Column(Modifier.fillMaxSize().background(Graphite).safeDrawingPadding().imePadding().padding(horizontal=16.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
@@ -60,6 +63,7 @@ class MainActivity:ComponentActivity(){
             Box{
                 TextButton(onClick={menu=true}){Text("Opções")}
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                    DropdownMenuItem(text={Text("Modelos locais")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;showModels=true})
                     DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
                     DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
                 }
@@ -88,9 +92,11 @@ class MainActivity:ComponentActivity(){
                             TextButton(onClick={ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("NEXRA",turn.text))}){Text("Copiar")}
                             TextButton(onClick={exportText=turn.text;txtPicker.launch("nexra-resposta.txt")}){Text("TXT")}
                             TextButton(onClick={exportText=turn.text;pdfPicker.launch("nexra-resposta.pdf")}){Text("PDF")}
+                            if(turn.text.contains("\"files\""))TextButton(onClick={runCatching{Artifacts.projectFiles(turn.text)}.onSuccess{exportText=turn.text;zipPicker.launch("nexra-projeto.zip")}.onFailure{vm.report("JSON de projeto incompleto ou inválido.")}}){Text("ZIP")}
                         }
                     }
                 }
+                if(vm.streaming.isNotEmpty())item{Column{Text("NEXRA · gerando",color=Iris,fontSize=12.sp);SelectionContainer{Text(vm.streaming,Modifier.padding(vertical=8.dp),lineHeight=23.sp)}}}
             }
         }
         if(vm.busy||vm.installing)LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom=8.dp))
@@ -99,7 +105,7 @@ class MainActivity:ComponentActivity(){
             Column(Modifier.padding(8.dp)){
                 OutlinedTextField(value=draft,onValueChange={draft=it},placeholder={Text("Pergunte ou crie…",color=Muted)},modifier=Modifier.fillMaxWidth(),maxLines=5,enabled=!vm.installing,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Color.Transparent,unfocusedBorderColor=Color.Transparent,disabledBorderColor=Color.Transparent))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    TextButton(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!vm.busy&&!vm.installing){Text("Modelo")}
+                    TextButton(onClick={showModels=true},enabled=!vm.busy&&!vm.installing){Text("Modelo")}
                     Spacer(Modifier.weight(1f))
                     if(vm.busy)Button(onClick=vm::cancel){Text("Parar")}
                     else Button(enabled=draft.isNotBlank()&&!vm.installing,onClick={if(vm.model.isBlank()||!vm.connected)vm.send(draft)else{val previous=vm.turns.size;vm.send(draft);if(vm.turns.size>previous)draft=""}}){Text("Enviar")}

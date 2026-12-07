@@ -16,6 +16,7 @@ import java.io.File
 import java.util.UUID
 
 data class Turn(val role:String,val text:String)
+data class LocalModel(val path:String,val label:String,val bytes:Long)
 class ChatState(app:Application):AndroidViewModel(app) {
     private val prefs=app.getSharedPreferences("nexra",Context.MODE_PRIVATE)
     private val history=AtomicFile(File(app.filesDir,"history.json"))
@@ -34,10 +35,18 @@ class ChatState(app:Application):AndroidViewModel(app) {
         private set
     var modelLabel by mutableStateOf(prefs.getString("label","").orEmpty())
         private set
+    var streaming by mutableStateOf("")
+        private set
+    var installed by mutableStateOf(scanModels())
+        private set
+    private fun scanModels()=models.listFiles()?.filter{it.isFile&&it.extension=="gguf"}?.map{LocalModel(it.path,prefs.getString("label:"+it.name,it.name).orEmpty(),it.length())}?.sortedBy{it.label}?:emptyList()
+    fun selectModel(item:LocalModel){if(!busy&&!installing&&installed.contains(item)){model=item.path;modelLabel=item.label;prefs.edit().putString("model",model).putString("label",modelLabel).apply()}}
     private var remote:Messenger?=null
     private var timeout:Job?=null
     private val incoming=Messenger(Handler(Looper.getMainLooper()) { m ->
+        if(busy && m.what==5) streaming=m.data.getString("text").orEmpty()
         if(busy && (m.what==2 || m.what==3)) {
+            streaming=""
             timeout?.cancel()
             busy=false
             val result=m.data.getString("text").orEmpty()
@@ -57,7 +66,7 @@ class ChatState(app:Application):AndroidViewModel(app) {
     private fun interrupted() {
         remote=null; connected=false; timeout?.cancel()
         if(busy) status="Motor interrompido. A conversa foi preservada."
-        busy=false
+        busy=false;streaming=""
     }
     private fun rebind() {
         val app=getApplication<Application>()
@@ -120,7 +129,8 @@ class ChatState(app:Application):AndroidViewModel(app) {
                     } finally {temp.delete()}
                 }
                 model=imported.first;modelLabel=imported.second
-                prefs.edit().putString("model",model).putString("label",modelLabel).apply()
+                prefs.edit().putString("model",model).putString("label",modelLabel).putString("label:"+File(model).name,modelLabel).apply()
+                installed=scanModels()
                 status="Modelo importado. Compatibilidade será verificada na geração."
             }catch(e:CancellationException){throw e}
             catch(e:Exception){status=e.message?:"Falha ao importar modelo."}
@@ -134,21 +144,23 @@ class ChatState(app:Application):AndroidViewModel(app) {
         val trimmed=text.trim()
         if(trimmed.length>4000){status="Mensagem muito longa para o contexto inicial.";return}
         val recent=turns.takeLast(4).joinToString("\n"){(if(it.role=="user")"Usuário: " else "Assistente: ")+it.text.takeLast(350)}.takeLast(1400)
-        val prompt="Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas.\n"+recent+"\nUsuário: "+trimmed
+        val project=trimmed.startsWith("/projeto ")
+        val instructions=if(project) "Gere somente JSON válido no formato {\"files\":[{\"path\":\"src/Main.kt\",\"content\":\"código\"}]}. Use caminhos relativos, conteúdo completo e projeto pequeno; não invente compilação." else "Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas."
+        val prompt=instructions+"\n"+recent+"\nUsuário: "+trimmed.removePrefix("/projeto ")
         turns=turns+Turn("user",trimmed);persist()
-        busy=true;status="Processando localmente…"
+        busy=true;streaming="";status="Processando localmente…"
         try {
             target.send(Message.obtain(null,1).apply{replyTo=incoming;data=Bundle().apply{putString("path",model);putString("prompt",prompt)}})
             timeout=viewModelScope.launch {delay(15*60*1000L);if(busy){cancel();status="Tempo de execução excedido; cancelamento solicitado."}}
         }catch(e:RemoteException){interrupted();rebind()}
     }
     fun cancel(){try{remote?.send(Message.obtain(null,4));status="Cancelamento solicitado…"}catch(e:RemoteException){interrupted()}}
-    fun export(uri:Uri, text:String,pdf:Boolean) {
+    fun export(uri:Uri, text:String,pdf:Boolean,zip:Boolean=false) {
         viewModelScope.launch {
             try{
                 withContext(Dispatchers.IO){
                     getApplication<Application>().contentResolver.openOutputStream(uri,"w")?.use {out->
-                        if(pdf)Artifacts.pdf(text,out) else out.write(text.toByteArray())
+                        if(zip)Artifacts.zip(text,out) else if(pdf)Artifacts.pdf(text,out) else out.write(text.toByteArray())
                     }?:error("Não foi possível abrir o arquivo.")
                 }
                 status="Arquivo exportado."
