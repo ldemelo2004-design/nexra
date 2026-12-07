@@ -1,0 +1,159 @@
+package ai.nexra.infinity
+
+import android.app.Application
+import android.content.*
+import android.net.Uri
+import android.os.*
+import android.provider.OpenableColumns
+import android.util.AtomicFile
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+data class Turn(val role:String,val text:String)
+class ChatState(app:Application):AndroidViewModel(app) {
+    private val prefs=app.getSharedPreferences("nexra",Context.MODE_PRIVATE)
+    private val history=AtomicFile(File(app.filesDir,"history.json"))
+    private val models=File(app.filesDir,"models").apply { mkdirs() }
+    var turns by mutableStateOf(load())
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var installing by mutableStateOf(false)
+        private set
+    var connected by mutableStateOf(false)
+        private set
+    var status by mutableStateOf("")
+        private set
+    var model by mutableStateOf(prefs.getString("model","").orEmpty())
+        private set
+    var modelLabel by mutableStateOf(prefs.getString("label","").orEmpty())
+        private set
+    private var remote:Messenger?=null
+    private var timeout:Job?=null
+    private val incoming=Messenger(Handler(Looper.getMainLooper()) { m ->
+        if(busy && (m.what==2 || m.what==3)) {
+            timeout?.cancel()
+            busy=false
+            val result=m.data.getString("text").orEmpty()
+            if(m.what==2){turns=turns+Turn("assistant",result);persist();status=""}
+            else status=result
+        }
+        true
+    })
+    private val conn=object:ServiceConnection {
+        override fun onServiceConnected(name:ComponentName?,service:IBinder?) {remote=service?.let { Messenger(it) }; connected=remote!=null}
+        override fun onServiceDisconnected(name:ComponentName?) { interrupted() }
+        override fun onBindingDied(name:ComponentName?) { interrupted(); rebind() }
+        override fun onNullBinding(name:ComponentName?) { interrupted() }
+    }
+    private var bound=false
+    init { rebind() }
+    private fun interrupted() {
+        remote=null; connected=false; timeout?.cancel()
+        if(busy) status="Motor interrompido. A conversa foi preservada."
+        busy=false
+    }
+    private fun rebind() {
+        val app=getApplication<Application>()
+        if(bound) {runCatching{app.unbindService(conn)};bound=false}
+        bound=app.bindService(Intent(app,InferenceService::class.java),conn,Context.BIND_AUTO_CREATE)
+    }
+    private fun load():List<Turn> = runCatching {
+        val a=JSONArray(history.readFully().toString(Charsets.UTF_8))
+        List(a.length()){i->a.getJSONObject(i).let{Turn(it.getString("role"),it.getString("text"))}}
+    }.getOrDefault(emptyList())
+    private fun persist() {
+        val a=JSONArray()
+        turns.forEach { a.put(JSONObject().put("role",it.role).put("text",it.text)) }
+        runCatching {
+            val out=history.startWrite()
+            try {out.write(a.toString().toByteArray());history.finishWrite(out)}
+            catch(e:Exception){history.failWrite(out);throw e}
+        }.onFailure{status="Falha ao salvar histórico: "+it.message}
+    }
+    fun clear() { if(!busy && !installing) {turns=emptyList();persist();status=""} }
+    fun report(s:String){status=s}
+    fun importModel(uri:Uri) {
+        if(busy || installing)return
+        installing=true;status="Verificando modelo…"
+        viewModelScope.launch {
+            try {
+                val app=getApplication<Application>()
+                val imported=withContext(Dispatchers.IO) {
+                    val resolver=app.contentResolver
+                    var label="Modelo GGUF"
+                    var size=-1L
+                    resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use {
+                        if(it.moveToFirst()){label=it.getString(0)?:label;if(!it.isNull(1))size=it.getLong(1)}
+                    }
+                    if(size>0)require(Guardian.canImport(size,models.usableSpace)){"Modelo excede 5 GiB ou espaço livre insuficiente."}
+                    val temp=File(models,UUID.randomUUID().toString()+".part")
+                    try {
+                        resolver.openInputStream(uri)?.use { input ->
+                            val header=ByteArray(4)
+                            java.io.DataInputStream(input).readFully(header)
+                            require(header.contentEquals("GGUF".toByteArray())){"Arquivo inválido: esperado GGUF."}
+                            temp.outputStream().use {out->
+                                out.write(header)
+                                val buffer=ByteArray(1024*1024)
+                                var total=4L
+                                while(true){
+                                    ensureActive()
+                                    val n=input.read(buffer)
+                                    if(n<0)break
+                                    total+=n
+                                    require(total<=Guardian.MAX_MODEL && models.usableSpace>2L*1024*1024*1024){"Limite de armazenamento atingido."}
+                                    out.write(buffer,0,n)
+                                }
+                                require(size<0||size==total){"Arquivo incompleto."}
+                            }
+                        }?:error("Não foi possível abrir arquivo.")
+                        val dest=File(models,temp.nameWithoutExtension+".gguf")
+                        check(temp.renameTo(dest)){"Falha ao finalizar importação."}
+                        dest.path to label
+                    } finally {temp.delete()}
+                }
+                model=imported.first;modelLabel=imported.second
+                prefs.edit().putString("model",model).putString("label",modelLabel).apply()
+                status="Modelo importado. Compatibilidade será verificada na geração."
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){status=e.message?:"Falha ao importar modelo."}
+            finally{installing=false}
+        }
+    }
+    fun send(text:String) {
+        if(busy||installing||text.isBlank())return
+        if(!File(model).isFile){status="Importe um modelo GGUF antes de conversar.";return}
+        val target=remote?:run{status="Motor desconectado. Tente novamente.";return}
+        val trimmed=text.trim()
+        if(trimmed.length>4000){status="Mensagem muito longa para o contexto inicial.";return}
+        val recent=turns.takeLast(4).joinToString("\n"){(if(it.role=="user")"Usuário: " else "Assistente: ")+it.text.takeLast(350)}.takeLast(1400)
+        val prompt="Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas.\n"+recent+"\nUsuário: "+trimmed
+        turns=turns+Turn("user",trimmed);persist()
+        busy=true;status="Processando localmente…"
+        try {
+            target.send(Message.obtain(null,1).apply{replyTo=incoming;data=Bundle().apply{putString("path",model);putString("prompt",prompt)}})
+            timeout=viewModelScope.launch {delay(15*60*1000L);if(busy){cancel();status="Tempo de execução excedido; cancelamento solicitado."}}
+        }catch(e:RemoteException){interrupted();rebind()}
+    }
+    fun cancel(){try{remote?.send(Message.obtain(null,4));status="Cancelamento solicitado…"}catch(e:RemoteException){interrupted()}}
+    fun export(uri:Uri, text:String,pdf:Boolean) {
+        viewModelScope.launch {
+            try{
+                withContext(Dispatchers.IO){
+                    getApplication<Application>().contentResolver.openOutputStream(uri,"w")?.use {out->
+                        if(pdf)Artifacts.pdf(text,out) else out.write(text.toByteArray())
+                    }?:error("Não foi possível abrir o arquivo.")
+                }
+                status="Arquivo exportado."
+            }catch(e:Exception){status=e.message?:"Falha ao exportar."}
+        }
+    }
+    override fun onCleared(){cancel();timeout?.cancel();if(bound)runCatching{getApplication<Application>().unbindService(conn)};super.onCleared()}
+}

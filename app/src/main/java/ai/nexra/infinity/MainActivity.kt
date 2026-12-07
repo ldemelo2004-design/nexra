@@ -1,0 +1,111 @@
+package ai.nexra.infinity
+
+import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+private val Graphite=Color(0xFF101116)
+private val Panel=Color(0xFF1B1C25)
+private val Iris=Color(0xFFA69BFF)
+private val Pearl=Color(0xFFF5F4FF)
+private val Muted=Color(0xFFAAA6BA)
+class MainActivity:ComponentActivity(){
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        setContent {MaterialTheme(colorScheme=darkColorScheme(primary=Iris,onPrimary=Graphite,background=Graphite,surface=Panel,onSurface=Pearl,onBackground=Pearl)){Workspace()}}
+    }
+}
+@Composable private fun Workspace(vm:ChatState=viewModel()){
+    var draft by remember{mutableStateOf("")}
+    var menu by remember{mutableStateOf(false)}
+    var clearDialog by remember{mutableStateOf(false)}
+    var exportText by remember{mutableStateOf("")}
+    val ctx=LocalContext.current
+    val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::importModel)}
+    val txtPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){it?.let{uri->vm.export(uri,exportText,false)}}
+    val pdfPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){it?.let{uri->vm.export(uri,exportText,true)}}
+    val list=rememberLazyListState()
+    LaunchedEffect(vm.turns.size){if(vm.turns.isNotEmpty())list.animateScrollToItem(vm.turns.lastIndex)}
+    if(clearDialog)AlertDialog(onDismissRequest={clearDialog=false},title={Text("Nova conversa?")},text={Text("O histórico atual será apagado.")},confirmButton={TextButton(onClick={vm.clear();clearDialog=false}){Text("Apagar")}},dismissButton={TextButton(onClick={clearDialog=false}){Text("Cancelar")}})
+    Column(Modifier.fillMaxSize().background(Graphite).safeDrawingPadding().imePadding().padding(horizontal=16.dp)){
+        Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+            Image(painterResource(R.drawable.nexra_icon),null,Modifier.size(42.dp))
+            Column(Modifier.weight(1f).padding(start=8.dp)){
+                Text("nexra.",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Pearl)
+                Text(if(vm.modelLabel.isBlank())"INFINITY · IA local" else vm.modelLabel,maxLines=1,fontSize=11.sp,color=Muted)
+            }
+            Box{
+                TextButton(onClick={menu=true}){Text("Opções")}
+                DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                    DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
+                    DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
+                }
+            }
+        }
+        HorizontalDivider(color=Panel)
+        Box(Modifier.weight(1f).fillMaxWidth()){
+            if(vm.turns.isEmpty()){
+                Column(Modifier.align(Alignment.Center).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Image(painterResource(R.drawable.nexra_icon),null,Modifier.size(88.dp))
+                    Text("O que vamos criar hoje?",fontSize=25.sp,fontWeight=FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Inteligência além da conversa.",color=Muted)
+                    Spacer(Modifier.height(20.dp))
+                    if(vm.model.isBlank())Button(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!vm.installing){Text("Instalar modelo GGUF")}
+                    else Text("Seu modelo está pronto para ser testado.",color=Muted,fontSize=13.sp)
+                }
+            }else LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                items(vm.turns){turn->
+                    if(turn.role=="user")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                        Surface(color=Panel,shape=RoundedCornerShape(20.dp),modifier=Modifier.widthIn(max=310.dp)){SelectionContainer{Text(turn.text,Modifier.padding(13.dp))}}
+                    }else Column(Modifier.fillMaxWidth()){
+                        Row(verticalAlignment=Alignment.CenterVertically){Image(painterResource(R.drawable.nexra_icon),null,Modifier.size(24.dp));Text("NEXRA",color=Iris,fontWeight=FontWeight.Bold,fontSize=12.sp)}
+                        SelectionContainer{Text(turn.text,Modifier.padding(vertical=8.dp),lineHeight=23.sp)}
+                        Row{
+                            TextButton(onClick={ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("NEXRA",turn.text))}){Text("Copiar")}
+                            TextButton(onClick={exportText=turn.text;txtPicker.launch("nexra-resposta.txt")}){Text("TXT")}
+                            TextButton(onClick={exportText=turn.text;pdfPicker.launch("nexra-resposta.pdf")}){Text("PDF")}
+                        }
+                    }
+                }
+            }
+        }
+        if(vm.busy||vm.installing)LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom=8.dp))
+        if(vm.status.isNotBlank())Text(vm.status,color=Muted,fontSize=12.sp,modifier=Modifier.padding(vertical=5.dp))
+        Surface(color=Panel,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.padding(8.dp)){
+                OutlinedTextField(value=draft,onValueChange={draft=it},placeholder={Text("Pergunte ou crie…",color=Muted)},modifier=Modifier.fillMaxWidth(),maxLines=5,enabled=!vm.installing,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Color.Transparent,unfocusedBorderColor=Color.Transparent,disabledBorderColor=Color.Transparent))
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!vm.busy&&!vm.installing){Text("Modelo")}
+                    Spacer(Modifier.weight(1f))
+                    if(vm.busy)Button(onClick=vm::cancel){Text("Parar")}
+                    else Button(enabled=draft.isNotBlank()&&!vm.installing,onClick={if(vm.model.isBlank()||!vm.connected)vm.send(draft)else{val previous=vm.turns.size;vm.send(draft);if(vm.turns.size>previous)draft=""}}){Text("Enviar")}
+                }
+            }
+        }
+        Text("Processamento no dispositivo · sem nuvem",fontSize=10.sp,color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=6.dp))
+    }
+}
