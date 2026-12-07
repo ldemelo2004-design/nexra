@@ -1,0 +1,88 @@
+name: NEXRA Power Offline Models
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/power.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path "*/bin/sdkmanager" | sort -V | tail -1)"; fi
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Validate APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: power-base-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+  packs:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: 9B-mobile
+            file: Qwen3.5-9B-IQ3_XXS.gguf
+            url: https://huggingface.co/nace-ai/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-IQ3_XXS.gguf
+            sha: 8c5edd788f4922013b9c26b5e49fc321b066fc9a8c407800a920f77873953f21
+          - id: 9B-quality
+            file: Qwen_Qwen3.5-9B-IQ3_XXS.gguf
+            url: https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/Qwen_Qwen3.5-9B-IQ3_XXS.gguf
+            sha: 478d619ab6f27ca84c8e8650667329ba54bb5cecda5d732a19dc91c6fd6b6948
+          - id: 14B-experimental
+            file: Qwen_Qwen3-14B-IQ2_M.gguf
+            url: https://huggingface.co/bartowski/Qwen_Qwen3-14B-GGUF/resolve/main/Qwen_Qwen3-14B-IQ2_M.gguf
+            sha: 2c4d9143e2cd3827a1d4cf56da13e64918bdd664f8908ae4b6d86e55cf8d4bff
+          - id: 4B-quality
+            file: Qwen3.5-4B-Q4_K_M.gguf
+            url: https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+            sha: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14
+    env:
+      FILE: ${{ matrix.file }}
+      MODEL_URL: ${{ matrix.url }}
+      MODEL_SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: power-base-apk
+          path: pack
+      - name: Download and verify model before distribution
+        run: |
+          curl --fail --location --retry 3 --connect-timeout 30 -o "pack/$FILE" "$MODEL_URL"
+          echo "$MODEL_SHA  pack/$FILE" | sha256sum -c -
+          test "$(head -c4 "pack/$FILE")" = GGUF
+          curl --fail --location --retry 3 -o pack/LICENSE-Qwen.txt https://www.apache.org/licenses/LICENSE-2.0.txt
+          printf '%s\n' "$MODEL_URL" > pack/MODEL-SOURCE.txt
+          printf '%s\n' 'Extraia o ZIP. Instale app-debug.apk. Abra NEXRA e selecione Importar modelo offline. Escolha o GGUF já incluído. Não há download dentro do aplicativo. Os modelos 9B/14B exigem memória livre e são experimentais no Android. Não desinstale uma versão com dados importantes sem backup.' > pack/LEIA-ME.txt
+          (cd pack && sha256sum *.apk *.gguf > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXRA-Power-${{ matrix.id }}-offline
+          path: pack/*
+          compression-level: 0
+          if-no-files-found: error

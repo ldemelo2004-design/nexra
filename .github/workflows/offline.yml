@@ -62,7 +62,10 @@ jobs:
           python3 scripts/embed_model.py package app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/model.gguf" "$RUNNER_TEMP/unsigned.apk" "$MODEL_NAME" "$MODEL_SHA" "$RUNNER_TEMP/model-license.txt"
           "$TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
           rm "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/model.gguf"
-          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "offline-output/NEXRA-${EDITION}-offline.apk" "$RUNNER_TEMP/aligned.apk"
+          KEY="$RUNNER_TEMP/nexra-offline.jks"
+          keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=NEXRA Development, O=NEXRA, C=BR" -storetype JKS
+          test -s "$KEY"
+          "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "offline-output/NEXRA-${EDITION}-offline.apk" "$RUNNER_TEMP/aligned.apk"
           rm "$RUNNER_TEMP/aligned.apk"
           "$TOOLS/apksigner" verify --verbose "offline-output/NEXRA-${EDITION}-offline.apk"
           "$TOOLS/zipalign" -c -P 16 4 "offline-output/NEXRA-${EDITION}-offline.apk"
@@ -72,21 +75,5 @@ jobs:
         with:
           name: NEXRA-${{ matrix.id }}-offline
           path: offline-output/*
-          compression-level: 0
-          if-no-files-found: error
-      - name: Prepare full-quality Q4 offline pack
-        if: matrix.id == 'qwen4b'
-        run: |
-          mkdir -p full-quality
-          cp app/build/outputs/apk/debug/app-debug.apk full-quality/NEXRA.apk
-          curl --fail --location --retry 3 -o full-quality/Qwen3.5-4B-Q4_K_M.gguf https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
-          echo '217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14  full-quality/Qwen3.5-4B-Q4_K_M.gguf' | sha256sum -c -
-          cp "$RUNNER_TEMP/model-license.txt" full-quality/LICENSE-Qwen.txt
-          printf 'Instale NEXRA.apk. Abra e selecione Importar modelo offline, apontando para o GGUF deste pacote. Não é necessário baixar pesos novamente.\n' > full-quality/LEIA-ME.txt
-      - uses: actions/upload-artifact@v4
-        if: matrix.id == 'qwen4b'
-        with:
-          name: NEXRA-Qwen4B-Q4-complete-offline-pack
-          path: full-quality/*
           compression-level: 0
           if-no-files-found: error

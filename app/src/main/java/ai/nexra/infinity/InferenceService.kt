@@ -27,13 +27,15 @@ class InferenceService : Service() {
                     val mi = ActivityManager.MemoryInfo()
                     getSystemService(ActivityManager::class.java).getMemoryInfo(mi)
                     require(Guardian.canLoad(f.length(),mi.availMem,mi.lowMemory)) { "Memória disponível insuficiente. Feche outros apps ou importe um modelo menor." }
+                    val context=Guardian.context(f.length(),mi.availMem)
+                    val output=Guardian.outputLimit(context)
                     NativeEngine.reset()
                     active = true
                     main.postDelayed({if(active&&generation==request){NativeEngine.cancel();main.postDelayed({if(active&&generation==request)Process.killProcess(Process.myPid())},15000)}},15*60*1000L)
                     executor.execute {
                         try {
                             NativeEngine.progress = { bytes -> reply(client,5,bytes.toString(Charsets.UTF_8)) }
-                            val response = NativeEngine.generate(f.path.toByteArray(),prompt.toByteArray(),Runtime.getRuntime().availableProcessors().coerceIn(1,4),4096,1024).toString(Charsets.UTF_8)
+                            val response = NativeEngine.generate(f.path.toByteArray(),prompt.toByteArray(),Runtime.getRuntime().availableProcessors().coerceIn(1,4),context,output).toString(Charsets.UTF_8)
                             reply(client,2,response.ifBlank { "O modelo não produziu texto." })
                         } catch(e: Throwable) { reply(client,3,e.message ?: "Falha no motor.") }
                         finally { NativeEngine.progress=null; Handler(Looper.getMainLooper()).post { busy=false; active=false } }
