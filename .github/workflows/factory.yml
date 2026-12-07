@@ -1,0 +1,45 @@
+name: NEXRA App Factory
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Public app specification JSON (title, kind, description, items)"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_SPEC: ${{ inputs.spec }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Prepare validated native project
+        run: |
+          cp -R app/src/main/assets/factory /tmp/nexra-generated
+          python3 - <<'PY'
+          import json, os, pathlib
+          s=json.loads(os.environ["APP_SPEC"])
+          assert set(s)=={"title","kind","description","items"}
+          assert isinstance(s["title"],str) and 1<=len(s["title"])<=60 and all(c not in "<>&\\\"'" and ord(c)>=32 for c in s["title"])
+          assert s["kind"] in {"checklist","notes","counter"}
+          assert isinstance(s["description"],str) and len(s["description"])<=500
+          assert isinstance(s["items"],list) and len(s["items"])<=30 and all(isinstance(x,str) and 1<=len(x)<=150 for x in s["items"])
+          pathlib.Path("/tmp/nexra-generated/app/src/main/assets/spec.json").write_text(json.dumps(s,ensure_ascii=False))
+          PY
+      - name: Build APK
+        run: gradle --no-daemon -p /tmp/nexra-generated :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-app
+          path: /tmp/nexra-generated/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

@@ -181,8 +181,9 @@ class ChatState(app:Application):AndroidViewModel(app) {
         val project=trimmed.startsWith("/projeto ")
         val research=trimmed.startsWith("/pesquisar ")
         val sheet=trimmed.startsWith("/planilha ")
-        val instructions=if(project) "Gere somente JSON válido no formato {\"files\":[{\"path\":\"src/Main.kt\",\"content\":\"código\"}]}. Use caminhos relativos, conteúdo completo e projeto pequeno; não invente compilação." else if(sheet) "Gere somente uma tabela TSV: uma linha por registro e colunas separadas por tabulação real, sem Markdown." else "Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas."
-        val question=trimmed.removePrefix("/projeto ").removePrefix("/pesquisar ").removePrefix("/planilha ")
+        val factory=trimmed.startsWith("/android ")
+        val instructions=if(project) "Gere somente JSON válido no formato {\"files\":[{\"path\":\"src/Main.kt\",\"content\":\"código\"}]}. Use caminhos relativos, conteúdo completo e projeto pequeno; não invente compilação." else if(factory) "Gere apenas JSON válido com title (até 60 caracteres), kind (checklist, notes ou counter), description (até 500 caracteres) e items (array de strings). Não prometa recursos fora desses três tipos." else if(sheet) "Gere somente uma tabela TSV: uma linha por registro e colunas separadas por tabulação real, sem Markdown." else "Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas."
+        val question=trimmed.removePrefix("/projeto ").removePrefix("/pesquisar ").removePrefix("/planilha ").removePrefix("/android ")
         turns=turns+Turn("user",trimmed);persist()
         busy=true;streaming="";status="Processando localmente…"
         localJob=viewModelScope.launch{
@@ -209,11 +210,19 @@ class ChatState(app:Application):AndroidViewModel(app) {
             try{
                 withContext(Dispatchers.IO){
                     getApplication<Application>().contentResolver.openOutputStream(uri,"w")?.use {out->
-                        when{zip->Artifacts.zip(text,out);pdf->Artifacts.pdf(text,out);office=="docx"->OfficeArtifacts.docx(text,out);office=="xlsx"->OfficeArtifacts.xlsx(text,out);else->out.write(text.toByteArray())}
+                        when{zip->Artifacts.zip(text,out);pdf->Artifacts.pdf(text,out);office=="factory"->AppFactory.source(getApplication<Application>(),text,out);office=="docx"->OfficeArtifacts.docx(text,out);office=="xlsx"->OfficeArtifacts.xlsx(text,out);else->out.write(text.toByteArray())}
                     }?:error("Não foi possível abrir o arquivo.")
                 }
                 status="Arquivo exportado."
             }catch(e:Exception){status=e.message?:"Falha ao exportar."}
+        }
+    }
+    fun compileFactory(text:String,token:String){
+        if(busy||installing)return
+        installing=true;status="Solicitando compilação no GitHub…"
+        localJob=viewModelScope.launch{
+            try{withContext(Dispatchers.IO){AppFactory.dispatch(text,token)};status="Solicitação aceita pelo GitHub. Consulte Actions; APK ainda não confirmado."}
+            catch(e:CancellationException){throw e}catch(e:Exception){status=e.message?:"Falha de compilação remota."}finally{installing=false}
         }
     }
     override fun onCleared(){cancel();timeout?.cancel();if(bound)runCatching{getApplication<Application>().unbindService(conn)};super.onCleared()}

@@ -47,6 +47,9 @@ class MainActivity:ComponentActivity(){
     var showTools by remember{mutableStateOf(false)}
     var confirmDownload by remember{mutableStateOf(false)}
     var confirmMemory by remember{mutableStateOf(false)}
+    var factorySpec by remember{mutableStateOf("")}
+    var githubToken by remember{mutableStateOf("")}
+    var showFactory by remember{mutableStateOf(false)}
     val ctx=LocalContext.current
     val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::importModel)}
     val txtPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){it?.let{uri->vm.export(uri,exportText,false)}}
@@ -54,11 +57,17 @@ class MainActivity:ComponentActivity(){
     val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){it?.let{uri->vm.export(uri,exportText,false,true)}}
     val docxPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")){it?.let{u->vm.export(u,exportText,false,office="docx")}}
     val xlsxPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")){it?.let{u->vm.export(u,exportText,false,office="xlsx")}}
+    val factoryPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){it?.let{u->vm.export(u,exportText,false,office="factory")}}
+    if(showFactory)AlertDialog(onDismissRequest={showFactory=false;githubToken=""},title={Text("Compilar no GitHub")},text={Column{
+        Text("A especificação deste app será enviada ao repositório público nexra. Não envie dados privados. O token não é salvo. Use token de acesso restrito ao repositório com Actions: write.")
+        OutlinedTextField(githubToken,{githubToken=it},label={Text("Token GitHub")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+    }},confirmButton={TextButton(enabled=githubToken.length>=20,onClick={val t=githubToken;githubToken="";showFactory=false;vm.compileFactory(factorySpec,t)}){Text("Autorizar envio")}},dismissButton={TextButton(onClick={githubToken="";showFactory=false}){Text("Cancelar")}})
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(vm::attachText)}
     if(confirmDownload)AlertDialog(onDismissRequest={confirmDownload=false},title={Text("Instalar Qwen 4B")},text={Text("Download de aproximadamente 3,03 GB do Hugging Face, verificado por SHA-256. Recomendamos Wi-Fi.")},confirmButton={TextButton(onClick={confirmDownload=false;vm.downloadModel()}){Text("Baixar")}},dismissButton={TextButton(onClick={confirmDownload=false}){Text("Cancelar")}})
     if(confirmMemory)AlertDialog(onDismissRequest={confirmMemory=false},title={Text("Apagar documentos indexados?")},confirmButton={TextButton(onClick={confirmMemory=false;vm.clearKnowledge()}){Text("Apagar")}},dismissButton={TextButton(onClick={confirmMemory=false}){Text("Cancelar")}})
     if(showTools)AlertDialog(onDismissRequest={showTools=false},title={Text("Ferramentas")},text={Column{
         TextButton(onClick={showTools=false;draft="/pesquisar "}){Text("Pesquisa Wikipédia · envia consulta")}
+        TextButton(onClick={showTools=false;draft="/android "}){Text("App Android · tarefas, notas ou contador")}
         TextButton(onClick={showTools=false;draft="/projeto "}){Text("Criar projeto de código")}
         TextButton(onClick={showTools=false;draft="/planilha "}){Text("Criar planilha")}
         TextButton(onClick={showTools=false;filePicker.launch(arrayOf("text/*","application/json"))}){Text("Indexar documento de texto")}
@@ -81,6 +90,7 @@ class MainActivity:ComponentActivity(){
                     DropdownMenuItem(text={Text("Importar GGUF")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;modelPicker.launch(arrayOf("*/*"))})
                     DropdownMenuItem(text={Text("Baixar Qwen 4B")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmDownload=true})
                     DropdownMenuItem(text={Text("Apagar memória de documentos")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;confirmMemory=true})
+                    DropdownMenuItem(text={Text("Compilações no GitHub")},onClick={menu=false;runCatching{ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/ldemelo2004-design/nexra/actions/workflows/factory.yml")))}})
                     DropdownMenuItem(text={Text("Nova conversa")},enabled=!vm.busy&&!vm.installing,onClick={menu=false;clearDialog=true})
                 }
             }
@@ -113,6 +123,10 @@ class MainActivity:ComponentActivity(){
                         Row{
                             TextButton(onClick={exportText=turn.text;docxPicker.launch("nexra-resposta.docx")}){Text("DOCX")}
                             TextButton(onClick={exportText=turn.text;xlsxPicker.launch("nexra-dados.xlsx")}){Text("XLSX")}
+                        }
+                        if(remember(turn.text){runCatching{AppFactory.spec(turn.text)}.isSuccess})Row{
+                            TextButton(onClick={exportText=turn.text;factoryPicker.launch("nexra-android-source.zip")}){Text("Projeto Android")}
+                            TextButton(enabled=!vm.busy&&!vm.installing,onClick={factorySpec=turn.text;showFactory=true}){Text("Compilar APK")}
                         }
                     }
                 }
