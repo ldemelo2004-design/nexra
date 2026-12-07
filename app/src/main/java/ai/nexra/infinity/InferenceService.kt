@@ -10,12 +10,15 @@ class InferenceService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private var busy = false
     private var active = false
+    private var generation = 0L
+    private val main = Handler(Looper.getMainLooper())
     private val incoming = Messenger(Handler(Looper.getMainLooper()) { msg ->
         when(msg.what) {
             1 -> {
                 val client = msg.replyTo
                 if (busy) { reply(client, 3, "Motor ocupado."); return@Handler true }
                 busy = true
+                val request=++generation
                 val path = msg.data.getString("path").orEmpty()
                 val prompt = msg.data.getString("prompt").orEmpty()
                 try {
@@ -26,6 +29,7 @@ class InferenceService : Service() {
                     require(Guardian.canLoad(f.length(),mi.availMem,mi.lowMemory)) { "Memória disponível insuficiente. Feche outros apps ou importe um modelo menor." }
                     NativeEngine.reset()
                     active = true
+                    main.postDelayed({if(active&&generation==request){NativeEngine.cancel();main.postDelayed({if(active&&generation==request)Process.killProcess(Process.myPid())},15000)}},15*60*1000L)
                     executor.execute {
                         try {
                             NativeEngine.progress = { bytes -> reply(client,5,bytes.toString(Charsets.UTF_8)) }
@@ -36,7 +40,7 @@ class InferenceService : Service() {
                     }
                 } catch(e: Throwable) { busy=false; active=false; reply(client,3,e.message ?: "Falha ao iniciar motor.") }
             }
-            4 -> if(active) NativeEngine.cancel()
+            4 -> if(active) {val request=generation;NativeEngine.cancel();main.postDelayed({if(active&&generation==request)Process.killProcess(Process.myPid())},15000)}
         }
         true
     })

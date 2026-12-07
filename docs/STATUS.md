@@ -6,3 +6,5 @@ Fora do escopo efetivamente implementado nesta revisão: agente geral com múlti
 App Factory: template Android Kotlin com checklist persistente, notas e contador, exportação de código e solicitação explícita de build remoto. Não validado ainda. Não suporta projetos Android arbitrários.
 
 Qwen 2B: download de recuperação com SHA-256 e fallback automático para modelo já instalado que caiba no orçamento; não certificado fisicamente. CI adicional compila exemplo nativo da fábrica a cada push.
+
+Motores adicionais no código: cálculo decimal com parser limitado e testes; renderização procedural de cartaz PNG e malha OBJ (cubo/cilindro/cone); leitura via voz offline instalada no Android; watchdog de inferência com encerramento do processo separado. Não são geração neural de imagens/3D. Testes físicos pendentes.

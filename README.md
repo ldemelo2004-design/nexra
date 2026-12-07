@@ -13,3 +13,5 @@ Instalação Qwen 4B disponível no aplicativo. Download ~3,03 GB, hash fixo, pa
 App Factory: /android cria especificação para um aplicativo nativo de checklist, notas ou contador. Exporta projeto Kotlin/Gradle ou solicita compilação GitHub Actions mediante token autorizado. A especificação é pública neste repositório; não use conteúdo privado. O APK é disponibilizado no artifact generated-app somente após sucesso. Não é um compilador universal de código arbitrário, nem compilação local.
 
 Qwen 2B (~1,31 GB) também disponível para memória reduzida. A escolha de fallback verifica memória real e usa um modelo já instalado. 
+
+Ferramentas adicionais: /calcular (funciona sem modelo), /cartaz (PNG tipográfico procedural), /3d (malha geométrica OBJ). Ouvir usa somente voz Android identificada como offline. O watchdog encerra o processo de inferência se o cancelamento não for atendido.

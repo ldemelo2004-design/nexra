@@ -173,6 +173,7 @@ class ChatState(app:Application):AndroidViewModel(app) {
     }
     fun send(text:String) {
         if(busy||installing||text.isBlank())return
+        if(text.trim().startsWith("/calcular ")){val q=text.trim().removePrefix("/calcular ");turns=turns+Turn("user",text.trim());val answer=runCatching{MathEngine.calculate(q)}.fold({"Resultado calculado localmente: "+it},{"Erro de cálculo: "+(it.message?:"expressão inválida")});turns=turns+Turn("assistant",answer);persist();status="";return}
         if(!File(model).isFile){status="Importe um modelo GGUF antes de conversar.";return}
         if(remote==null){status="Motor desconectado. Tente novamente.";return}
         val trimmed=text.trim()
@@ -182,8 +183,10 @@ class ChatState(app:Application):AndroidViewModel(app) {
         val research=trimmed.startsWith("/pesquisar ")
         val sheet=trimmed.startsWith("/planilha ")
         val factory=trimmed.startsWith("/android ")
-        val instructions=if(project) "Gere somente JSON válido no formato {\"files\":[{\"path\":\"src/Main.kt\",\"content\":\"código\"}]}. Use caminhos relativos, conteúdo completo e projeto pequeno; não invente compilação." else if(factory) "Gere apenas JSON válido com title (até 60 caracteres), kind (checklist, notes ou counter), description (até 500 caracteres) e items (array de strings). Não prometa recursos fora desses três tipos." else if(sheet) "Gere somente uma tabela TSV: uma linha por registro e colunas separadas por tabulação real, sem Markdown." else "Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas."
-        val question=trimmed.removePrefix("/projeto ").removePrefix("/pesquisar ").removePrefix("/planilha ").removePrefix("/android ")
+        val poster=trimmed.startsWith("/cartaz ")
+        val mesh=trimmed.startsWith("/3d ")
+        val instructions=if(project) "Gere somente JSON válido no formato {\"files\":[{\"path\":\"src/Main.kt\",\"content\":\"código\"}]}. Use caminhos relativos, conteúdo completo e projeto pequeno; não invente compilação." else if(factory) "Gere apenas JSON válido com title (até 60 caracteres), kind (checklist, notes ou counter), description (até 500 caracteres) e items (array de strings). Não prometa recursos fora desses três tipos." else if(poster) "Gere somente JSON válido com artifact: poster, title, subtitle, accent e background (cores #RRGGBB). É um cartaz procedural tipográfico, não geração neural." else if(mesh) "Gere somente JSON válido com artifact: mesh, shape (cube, cylinder ou cone), radius, height e segments (3 a 128). Não prometa texturas nem formas complexas." else if(sheet) "Gere somente uma tabela TSV: uma linha por registro e colunas separadas por tabulação real, sem Markdown." else "Responda em português brasileiro, salvo se o usuário pedir outro idioma. Não invente resultados de ferramentas."
+        val question=trimmed.removePrefix("/projeto ").removePrefix("/pesquisar ").removePrefix("/planilha ").removePrefix("/android ").removePrefix("/cartaz ").removePrefix("/3d ")
         turns=turns+Turn("user",trimmed);persist()
         busy=true;streaming="";status="Processando localmente…"
         localJob=viewModelScope.launch{
@@ -213,7 +216,7 @@ class ChatState(app:Application):AndroidViewModel(app) {
             try{
                 withContext(Dispatchers.IO){
                     getApplication<Application>().contentResolver.openOutputStream(uri,"w")?.use {out->
-                        when{zip->Artifacts.zip(text,out);pdf->Artifacts.pdf(text,out);office=="factory"->AppFactory.source(getApplication<Application>(),text,out);office=="docx"->OfficeArtifacts.docx(text,out);office=="xlsx"->OfficeArtifacts.xlsx(text,out);else->out.write(text.toByteArray())}
+                        when{zip->Artifacts.zip(text,out);pdf->Artifacts.pdf(text,out);office=="poster"->CreativeArtifacts.image(text,out);office=="mesh"->CreativeArtifacts.mesh(text,out);office=="factory"->AppFactory.source(getApplication<Application>(),text,out);office=="docx"->OfficeArtifacts.docx(text,out);office=="xlsx"->OfficeArtifacts.xlsx(text,out);else->out.write(text.toByteArray())}
                     }?:error("Não foi possível abrir o arquivo.")
                 }
                 status="Arquivo exportado."
